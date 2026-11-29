@@ -35,12 +35,12 @@ Neural-Network/
    pip install -r requirements.txt
    ```
 
-2. **Place the Fashion-MNIST CSV files under `data/`** (`data/` is git-ignored):
+2. **Download the Fashion-MNIST CSV files** from Kaggle ([zalando-research/fashionmnist](https://www.kaggle.com/datasets/zalando-research/fashionmnist)) **and place them under `data/`** (`data/` is git-ignored):
    - `data/fashion-mnist_train.csv` (`60000 x 785`)
    - `data/fashion-mnist_test.csv` (`10000 x 785`)
 
 3. **Run the notebook**:
-   Open `nn.ipynb` in Jupyter / VS Code using the `.venv` kernel and run all cells sequentially from top to bottom.
+   Open `nn.ipynb` in Jupyter / VS Code using the `.venv` kernel and run all cells sequentially from top to bottom. A full run takes roughly 20-30 minutes on a laptop CPU (the hyperparameter sweeps dominate); wall-clock times reported in the notebook will vary between machines and runs.
 
 ## Reproducibility & Fixed Random Seeds
 
