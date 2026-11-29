@@ -1,0 +1,40 @@
+Neural Network From Scratch, With Proof of Correctness
+5-Minute Written Explanation (Problem A - Fashion-MNIST)
+==========================================================
+
+1. Problem Goal & Architecture (~45s)
+------------------------------------
+The goal of this project was to build and validate a multi-layer perceptron (MLP) for Fashion-MNIST image classification completely from scratch in NumPy (in `nn.ipynb`), without any autograd engines or ML libraries like PyTorch, TensorFlow, or scikit-learn models.
+
+I started by inspecting the Fashion-MNIST CSV files (`60,000` training rows and `10,000` test rows, each with `784` pixel features and an integer label `0` through `9`). There were zero missing values, zero constant-value pixels, and completely balanced classes (`6,000` per class in train, `1,000` per class in test). I scaled the pixel intensities to `[0, 1]` in `float64` and held out a stratified validation split of `1,000` samples per class using a fixed seed (`seed=42`), giving `50,000` training, `10,000` validation, and `10,000` test examples.
+
+The `NeuralNetwork` class uses a 3-layer architecture (`784 -> 256 -> 128 -> 10`): two hidden layers with ReLU activations and a 10-way softmax output layer. Hidden weights use He initialization (`W ~ N(0, 2 / fan_in)`), and biases start at zero. For numerical stability, softmax subtracts the per-row maximum logit before exponentiating, and sparse cross-entropy clips predicted probabilities to `[1e-12, 1.0]` before taking logarithms. Before running full experiments, I verified the implementation with two sanity checks: confirming the forward pass outputs shape `(5, 10)` with unit row sums, and overfitting a single 64-sample mini-batch for 150 steps, which drove loss from `2.3785` (`0.0469` accuracy) down to `0.0204` (`1.0000` accuracy).
+
+2. Mathematical Proof & Numerical Verification (~60s)
+---------------------------------------------------
+To prove correctness underneath `backward()`, I derived every gradient step by hand on paper (included as the 5 proof images in `images/` and `report.pdf`). Starting from the softmax Jacobian `dP_j/dz_k = P_j * (delta_jk - P_k)` and sparse cross-entropy `L = -log(P_correct)`, multiplying via the chain rule cancels all cross terms cleanly to give `dZ^(L) = (P - Y) / N` across an N-sample mini-batch. In NumPy, this simplifies to copying `probs`, subtracting `1` at each row's true label index, and dividing by `N`. Propagating backward through linear layers gives `dW^(l) = (A^(l-1))^T @ dZ^(l)`, `db^(l) = sum_i dZ^(l)_i`, and `dA^(l-1) = dZ^(l) @ (W^(l))^T`, masked through ReLU via `dZ^(l-1) = dA^(l-1) * (Z^(l-1) > 0)`.
+
+I checked these analytical gradients against centered finite differences (`epsilon = 1e-5`) on a miniature `(8, 6, 4, 3)` network over `5` samples (`seed=42`). All six parameter tensors (`W1..b3`) matched within a maximum relative error of `2.094e-10` (status `PASS`, well below `1e-7`). One small bug I caught while building the ablation variants was an `UnboundLocalError` when `init="zeros"` tried to reference `scale` after initialization refactoring; cleaning up the branching fixed zero-init runs cleanly.
+
+3. Optimizers & Controlled Experiments (~75s)
+---------------------------------------------
+Next, I compared `SGD(lr=0.1)` against `Adam(lr=1e-3, beta1=0.9, beta2=0.999, eps=1e-8)` for 20 epochs with batch size `64` and `seed=42`. Adam converged much faster and higher—reaching `0.8603` validation accuracy at Epoch 1 versus SGD's `0.7851`, and peaking at `0.9008` at Epoch 15 (validation loss `0.3147`) versus SGD's best of `0.8864` at Epoch 18. After Epoch 15, Adam's validation loss drifted up to `0.3544` at Epoch 20 while training accuracy hit `0.9441`, showing mild overfitting without regularization.
+
+To isolate individual design choices, I ran 15-epoch controlled sweeps varying one variable at a time around the baseline (`Adam`, `lr=0.001`, `bs=64`, `256-128`, `he`):
+- Learning rate: `0.001` achieved `0.9008`; smaller values underfit (`0.0001`: `0.8878`), while larger ones overshot (`0.01`: `0.8790`).
+- Batch size: Larger batches sped up training roughly 9.5x (`bs=32`: `153.99s` vs. `bs=1024`: `16.26s`) thanks to fewer optimizer updates and larger matrix multiplies, but slightly reduced validation accuracy (`0.8969` vs. `0.8876`).
+- Network capacity: `64-32` underfit (`0.8886`), `256-128` peaked (`0.9008`), and `512-256` took `169.80s` with higher training accuracy (`0.94230`) but lower validation accuracy (`0.8972`).
+- Initialization: All-zero weights broke symmetry completely, trapping accuracy at `0.1000`, while He initialization (`0.9008`) edged out Xavier (`0.8972`) by compensating for ReLU halving active variance.
+
+4. Test Error Analysis & Limitations (~60s)
+-------------------------------------------
+Evaluating the best Adam model on the untouched `10,000`-image test set yielded Test Loss `0.3043` and Test Accuracy `0.9000` (`9,000 / 10,000`). Distinct categories exceeded `95%` accuracy—Bag (`0.9830`), Trouser (`0.9800`), Sneaker (`0.9610`), Sandal (`0.9530`), and Ankle boot (`0.9530`). By contrast, `620` of all `1,000` errors were confusions inside the four upper-body clothing classes `{0, 2, 4, 6}`—led by Shirt (`0.7130` accuracy), with `138` Shirts misclassified as T-shirts and `102` T-shirts as Shirts. Meanwhile, the top 10 highest-confidence (`100%`) misclassifications were unusual footwear, bag, and T-shirt silhouettes (for example, Sandals predicted as Sneakers, Boots, or Bags), highlighting uncalibrated softmax overconfidence.
+
+Three main limitations stand out: flattening `28x28` images removes 2D pixel locality and translation invariance needed to tell apart fine collars and sleeves; training unregularized weights past Epoch 15 widens the train/validation generalization gap; and pure-NumPy sequential mini-batch loops on CPU scale poorly compared to GPU tensor libraries.
+
+5. Stretch Experiment: Deep Sigmoid Networks (~45s)
+---------------------------------------------------
+Finally, for the optional stretch task, I subclassed `NeuralNetwork` into `DeepGradientNetwork` to support `sigmoid` hidden layers (verified by finite-difference `gradient_check` at `3.659e-09` max relative error) and tested 8-hidden-layer networks (`width=64`, `SGD lr=0.1`, `bs=128`) alongside a depth sweep from `2` to `10` hidden layers:
+- With `std=0.05` and even `Xavier` initialization, because the sigmoid derivative is at most `0.25`, gradients decayed exponentially with depth (`L9=2.86e-01` to `L1=1.32e-08` for `0.05`, and `6.21e-01` to `2.31e-05` for `Xavier`), freezing validation accuracy at `0.1000`.
+- With oversized weights (`std=8.0`), Step-0 Layer-1 gradients exploded (`L9=2.10` up to `L1=498`), triggering giant updates that immediately drove activations into sigmoid saturation (`sigma' -> 0`), collapsing gradients to `3.98e-08` by Epoch 8 and also leaving accuracy at `0.1000`.
+- At the exact same 8-hidden-layer depth, `ReLU(He)` kept `O(1)` gradient norms (`1.08` to `0.705`) and trained cleanly to `0.8531` validation accuracy in 8 epochs.
